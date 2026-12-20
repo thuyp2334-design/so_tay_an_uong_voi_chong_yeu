@@ -1,6 +1,5 @@
 import base64
 import json
-import os
 import random
 import re
 import uuid
@@ -10,11 +9,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Sổ Ăn Uống Với Chồng Yêu", page_icon="🍓", layout="wide")
 
-WEBHOOK_URL_DEFAULT = (
-    "https://script.google.com/macros/s/"
-    "AKfycbzByHCfkMEw_YG4RqAcpx-c2x-85Dp5iwvO6ExVgAVljcUtENYLsKF3WPECe4_Owxuy/exec"
-)
-LOCAL_BACKUP = "local_backup.json"
+ROW_ID = "couple_main"
 
 SEED_PLACES = [
     {"id": "p01", "name": "Mỳ Quảng Nam Sơn", "area": "21 Đ. Lê Đức Thọ, Hạnh Thông", "price": "", "visited": True, "revisit": "Chắc chắn quay lại", "score_wife": 5, "score_husband": 5, "review_wife": "Siêu siêu yêu thích", "review_husband": "", "memory": "", "image": "", "dishes": []},
@@ -22,22 +17,6 @@ SEED_PLACES = [
     {"id": "p03", "name": "Bún cá, bánh đa Hương Cảng", "area": "527A Nguyễn Duy Trinh, Bình Trưng, Hồ Chí Minh", "price": "45.000-75.000", "visited": True, "revisit": "Chắc chắn quay lại", "score_wife": 5, "score_husband": 5, "review_wife": "Siêu siêu yêu thích", "review_husband": "", "memory": "", "image": "", "dishes": []},
     {"id": "p04", "name": "Bocaxa beefsteak Gò Vấp", "area": "220/64 Nguyễn Oanh, Gò Vấp, Hồ Chí Minh", "price": "200.000-300.000", "visited": True, "revisit": "Chắc chắn quay lại", "score_wife": 5, "score_husband": 5, "review_wife": "Siêu siêu yêu thích", "review_husband": "", "memory": "", "image": "", "dishes": []},
     {"id": "p05", "name": "Ốc Tuyết", "area": "271 Nơ Trang Long, Bình Lợi Trung, Hồ Chí Minh", "price": "200.000-300.000", "visited": True, "revisit": "Chắc chắn quay lại", "score_wife": 5, "score_husband": 5, "review_wife": "Siêu siêu yêu thích", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p06", "name": "Ghiền Rau Plus", "area": "48B Đ. Phan Văn Trị, Hạnh Thông, Hồ Chí Minh", "price": "300.000-400.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p07", "name": "Truyền Thuyết ChamPong", "area": "62 Nguyễn Hoàng, An Phú, Quận 2", "price": "4-500.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p08", "name": "Tiệm cơm xèo xèo", "area": "34 Cao Đức Lân, An Phú, Quận 2", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p09", "name": "Bảo bối", "area": "78 Song Hành, An Phú, Quận 2", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p10", "name": "Miso ramen chikura", "area": "37 Đường Quốc Hương, Quận 2", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p11", "name": "Tiệm lẩu Vườn Nhà Thị", "area": "24 Tống Hữu Định, phường An Khánh", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p12", "name": "Xóm lẩu", "area": "62/8 Thân Văn Nhiếp, Bình Trưng", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p13", "name": "Kin Neko", "area": "29 Tống Hữu Định, Thảo Điền", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p14", "name": "Tiệm Lẩu Bà Hai", "area": "211 Nguyễn Thái Sơn, Hạnh Thông, Gò Vấp", "price": "150.000-200.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p15", "name": "Quán Thái Nhà Nhỏ", "area": "201 Đường số 8, Gò Vấp", "price": "", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p16", "name": "Cơm Nhật Agechan", "area": "814 Nguyễn Kiệm, Gò Vấp", "price": "2-300.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p17", "name": "UNAGI SHOUKUDO", "area": "537 Phan Văn Trị, Phường 5, Gò Vấp", "price": "4-500.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p18", "name": "Tan ka lên gas", "area": "282 Dương Quang Hàm, Gò vấp", "price": "4-500.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p19", "name": "Bánh mì bơ nướng Nhi Cao", "area": "80/49 Dương Quang Hàm, Gò Vấp", "price": "25-65.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p20", "name": "Kem dừa Siam", "area": "62 Nguyễn Văn Bảo, Phường 4, Gò Vấp", "price": "25-45.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
-    {"id": "p21", "name": "Mai Pizza", "area": "160 Lê Văn Thọ", "price": "3-500.000", "visited": False, "revisit": "Chưa đánh giá", "score_wife": 0, "score_husband": 0, "review_wife": "", "review_husband": "", "memory": "", "image": "", "dishes": []},
 ]
 
 THEMES = {
@@ -46,69 +25,73 @@ THEMES = {
     "🧈 Butter Dark": {"bg": "#15110B", "sidebar": "#1E1810", "card": "#282015", "input": "#342A1C", "accent": "#F0A23E", "accent2": "#FFD08A", "soft": "#3B2D1B", "border": "#634A29", "text": "#FFF9F0", "muted": "#DEC5A1"},
 }
 
-for k, v in [("places", []), ("picked", None), ("last_excel_name", ""), ("loaded", False), ("sync_msg", "")]:
+for k, v in [("places", []), ("picked", None), ("last_excel_name", ""), ("loaded", False), ("cloud_msg", "")]:
     if k not in st.session_state:
         st.session_state[k] = v
 
 
-def webhook_url() -> str:
+def sb_cfg() -> tuple[str, str]:
     try:
-        u = str(st.secrets.get("apps_script", {}).get("webhook_url", "")).strip()
-        if u:
-            return u
+        s = st.secrets.get("supabase", {})
+        return str(s.get("url", "")).rstrip("/"), str(s.get("key", "")).strip()
     except Exception:
-        pass
-    return WEBHOOK_URL_DEFAULT
+        return "", ""
 
 
-def save_local(places: list[dict]):
+def sb_headers(key: str) -> dict:
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }
+
+
+def sb_load() -> tuple[list[dict] | None, str]:
+    url, key = sb_cfg()
+    if not url or not key:
+        return None, "Thiếu [supabase] url/key trong Secrets"
     try:
-        with open(LOCAL_BACKUP, "w", encoding="utf-8") as f:
-            json.dump(places, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
-
-def load_local() -> list[dict]:
-    if not os.path.exists(LOCAL_BACKUP):
-        return []
-    try:
-        with open(LOCAL_BACKUP, "r", encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, list) else []
-    except Exception:
-        return []
-
-
-def api_get() -> tuple[list[dict] | None, str]:
-    try:
-        r = requests.get(webhook_url(), timeout=25, allow_redirects=True)
+        r = requests.get(
+            f"{url}/rest/v1/food_journal",
+            params={"id": f"eq.{ROW_ID}", "select": "places"},
+            headers=sb_headers(key),
+            timeout=15,
+        )
         r.raise_for_status()
-        d = r.json()
-        if d.get("ok"):
-            return d.get("places", []), ""
-        return None, str(d.get("error", "Lỗi GET"))
+        rows = r.json()
+        if not rows:
+            return [], ""
+        places = rows[0].get("places")
+        return (places if isinstance(places, list) else []), ""
     except Exception as e:
         return None, str(e)
 
 
-def api_post(places: list[dict]) -> tuple[bool, str]:
+def sb_save(places: list[dict]) -> tuple[bool, str]:
+    url, key = sb_cfg()
+    if not url or not key:
+        return False, "Thiếu [supabase] url/key trong Secrets"
     try:
-        r = requests.post(webhook_url(), json={"places": places}, timeout=30, allow_redirects=True)
+        r = requests.post(
+            f"{url}/rest/v1/food_journal",
+            params={"on_conflict": "id"},
+            headers=sb_headers(key),
+            json={"id": ROW_ID, "places": places, "updated_at": "now()"},
+            timeout=20,
+        )
         r.raise_for_status()
-        d = r.json()
-        return (True, "") if d.get("ok") else (False, str(d.get("error", "Lỗi POST")))
+        return True, ""
     except Exception as e:
         return False, str(e)
 
 
 def persist(places: list[dict], toast: bool = False):
     st.session_state.places = places
-    save_local(places)
-    ok, err = api_post(places)
-    st.session_state.sync_msg = "OK" if ok else err
+    ok, err = sb_save(places)
+    st.session_state.cloud_msg = "OK" if ok else err
     if toast:
-        st.toast("Đã lưu & đồng bộ Sheets!" if ok else f"Lưu local (chưa sync): {err}", icon="☁️" if ok else "⚠️")
+        st.toast("Đã lưu & đồng bộ cho 2 vợ chồng!" if ok else f"Lỗi lưu cloud: {err}", icon="☁️" if ok else "⚠️")
 
 
 def parse_price_max(raw) -> int:
@@ -148,10 +131,25 @@ def load_excel(uploaded_file) -> list[dict]:
     out = []
     for _, r in df.dropna(subset=["name"]).iterrows():
         name = str(r.get("name", "")).strip()
-        if not name: continue
+        if not name:
+            continue
         visited = str(r.get("visited", "")).strip().lower() in ("true", "1", "có", "yes", "đã đến")
         pref = "" if pd.isna(r.get("pref")) else str(r.get("pref")).strip()
-        out.append({"id": uuid.uuid4().hex[:8], "name": name, "area": "" if pd.isna(r.get("area")) else str(r.get("area")).strip(), "price": "" if pd.isna(r.get("price")) else str(r.get("price")).strip(), "visited": visited, "revisit": "Chắc chắn quay lại" if visited else "Chưa đánh giá", "score_wife": 5 if visited else 0, "score_husband": 5 if visited else 0, "review_wife": pref, "review_husband": "", "memory": "", "image": "", "dishes": []})
+        out.append({
+            "id": uuid.uuid4().hex[:8],
+            "name": name,
+            "area": "" if pd.isna(r.get("area")) else str(r.get("area")).strip(),
+            "price": "" if pd.isna(r.get("price")) else str(r.get("price")).strip(),
+            "visited": visited,
+            "revisit": "Chắc chắn quay lại" if visited else "Chưa đánh giá",
+            "score_wife": 5 if visited else 0,
+            "score_husband": 5 if visited else 0,
+            "review_wife": pref,
+            "review_husband": "",
+            "memory": "",
+            "image": "",
+            "dishes": [],
+        })
     return out
 
 
@@ -168,62 +166,47 @@ def vibe_badge(w, h) -> str:
 
 if not st.session_state.loaded:
     st.session_state.loaded = True
-    remote, err = api_get()
-    if remote:
-        st.session_state.places = remote
-        save_local(remote)
-        st.session_state.sync_msg = "OK"
+    cloud_places, err = sb_load()
+    if cloud_places is not None:
+        if cloud_places:
+            st.session_state.places = cloud_places
+        else:
+            st.session_state.places = [dict(x) for x in SEED_PLACES]
+            sb_save(st.session_state.places)
+        st.session_state.cloud_msg = "OK"
     else:
-        local = load_local()
-        st.session_state.places = local if local else [dict(x) for x in SEED_PLACES]
-        st.session_state.sync_msg = err or "Dùng seed"
+        st.session_state.places = [dict(x) for x in SEED_PLACES]
+        st.session_state.cloud_msg = err
 
 with st.sidebar:
     st.markdown("### 🎨 Mood sổ tay")
     t = THEMES[st.selectbox("Tông màu", list(THEMES.keys()), label_visibility="collapsed")]
 
-    st.markdown("### ☁️ Apps Script Sync")
-    if st.session_state.sync_msg == "OK":
-        st.success("Đã đồng bộ Sheets")
+    st.markdown("### ☁️ Đồng bộ 2 vợ chồng")
+    if st.session_state.cloud_msg == "OK":
+        st.success("Đã kết nối Supabase (dữ liệu chung)")
     else:
-        st.warning("Chưa sync Sheets (đang giữ dữ liệu)")
-        if st.session_state.sync_msg:
-            st.caption(st.session_state.sync_msg)
+        st.warning("Chưa nối Supabase")
+        if st.session_state.cloud_msg:
+            st.caption(st.session_state.cloud_msg)
 
-    c1, c2 = st.columns(2)
-    if c1.button("🔄 Tải lại", use_container_width=True):
-        remote, err = api_get()
-        if remote is not None:
-            st.session_state.places = remote
-            save_local(remote)
-            st.session_state.sync_msg = "OK"
+    if st.button("🔄 Tải bản mới nhất của chồng/vợ", use_container_width=True):
+        cloud_places, err = sb_load()
+        if cloud_places is not None:
+            st.session_state.places = cloud_places
+            st.session_state.cloud_msg = "OK"
             st.rerun()
         else:
-            st.session_state.sync_msg = err
             st.error(err)
-    if c2.button("⬆️ Đẩy lên", use_container_width=True):
-        ok, err = api_post(st.session_state.places)
-        st.session_state.sync_msg = "OK" if ok else err
-        st.toast("Đã đẩy lên Sheets!" if ok else err)
 
-    st.markdown("### 📥 Dữ liệu")
-    excel_file = st.file_uploader("Nạp Excel (.xlsx)", type=["xlsx"])
+    st.markdown("### 📥 Nạp danh sách")
+    excel_file = st.file_uploader("Upload Excel (.xlsx) để cập nhật chung", type=["xlsx"])
     if excel_file and excel_file.name != st.session_state.last_excel_name:
         parsed = load_excel(excel_file)
         if parsed:
             st.session_state.last_excel_name = excel_file.name
             persist(parsed, toast=True)
             st.rerun()
-
-    json_up = st.file_uploader("Nhập backup (.json)", type=["json"])
-    if json_up:
-        try:
-            data = json.loads(json_up.getvalue().decode("utf-8"))
-            if isinstance(data, list):
-                persist(data, toast=True)
-                st.rerun()
-        except Exception:
-            st.error("JSON không hợp lệ.")
 
     st.download_button(
         "⬇️ Tải backup JSON",
@@ -256,7 +239,7 @@ input,textarea,[data-baseweb="select"]>div{{background-color:{t["input"]}!import
 places = st.session_state.places
 top_l, top_r = st.columns([3.8, 1.2])
 with top_l:
-    st.markdown(f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div><div style="color:{t["muted"]};margin-top:4px;">Apps Script Sync · Có sẵn 21 quán gốc · Bốc thăm tối nay</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div><div style="color:{t["muted"]};margin-top:4px;">Up Excel 1 lần là giữ luôn · Gửi link cho chồng thấy y hệt · Bốc thăm tối nay</div></div>', unsafe_allow_html=True)
 with top_r:
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
     if st.button("🎲 Bốc thăm tối nay", use_container_width=True):
