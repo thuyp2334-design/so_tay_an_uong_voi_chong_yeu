@@ -1,4 +1,4 @@
-streamlit-paste-image
+streamlit
 pandas
 openpyxl
 requests
