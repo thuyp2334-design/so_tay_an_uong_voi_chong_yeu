@@ -25,7 +25,14 @@ THEMES = {
     "🧈 Butter Dark": {"bg": "#15110B", "sidebar": "#1E1810", "card": "#282015", "input": "#342A1C", "accent": "#F0A23E", "accent2": "#FFD08A", "soft": "#3B2D1B", "border": "#634A29", "text": "#FFF9F0", "muted": "#DEC5A1"},
 }
 
-for k, v in [("places", []), ("picked", None), ("last_excel_name", ""), ("loaded", False), ("cloud_msg", "")]:
+for k, v in [
+    ("places", []),
+    ("picked", None),
+    ("last_excel_name", ""),
+    ("loaded", False),
+    ("cloud_msg", ""),
+    ("show_add", False),
+]:
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -33,7 +40,7 @@ for k, v in [("places", []), ("picked", None), ("last_excel_name", ""), ("loaded
 def sb_cfg() -> tuple[str, str]:
     try:
         s = st.secrets.get("supabase", {})
-        url = str(s.get("url", "")).strip().rstrip("/")
+        url = "".join(ch for ch in str(s.get("url", "")).strip() if ch.isascii() and not ch.isspace()).rstrip("/")
         key = "".join(ch for ch in str(s.get("key", "")).strip() if ch.isascii() and not ch.isspace())
         return url, key
     except Exception:
@@ -123,11 +130,16 @@ def load_excel(uploaded_file) -> list[dict]:
         rmap = {}
         for c in df.columns:
             cl = str(c).strip().lower()
-            if "tên" in cl or cl == "name": rmap[c] = "name"
-            elif "địa" in cl or "khu" in cl or cl == "area": rmap[c] = "area"
-            elif "giá" in cl or cl == "price": rmap[c] = "price"
-            elif "trạng" in cl or "đã đến" in cl or cl == "visited": rmap[c] = "visited"
-            elif "sở thích" in cl or "ghi chú" in cl or cl == "pref": rmap[c] = "pref"
+            if "tên" in cl or cl == "name":
+                rmap[c] = "name"
+            elif "địa" in cl or "khu" in cl or cl == "area":
+                rmap[c] = "area"
+            elif "giá" in cl or cl == "price":
+                rmap[c] = "price"
+            elif "trạng" in cl or "đã đến" in cl or cl == "visited":
+                rmap[c] = "visited"
+            elif "sở thích" in cl or "ghi chú" in cl or cl == "pref":
+                rmap[c] = "pref"
         df = df.rename(columns=rmap)
     if "name" not in df.columns:
         return []
@@ -157,12 +169,16 @@ def load_excel(uploaded_file) -> list[dict]:
 
 
 def vibe_badge(w, h) -> str:
-    if not w and not h: return "Chưa chấm"
+    if not w and not h:
+        return "Chưa chấm"
     if w and h:
         avg = (w + h) / 2
-        if abs(w - h) >= 2: return f"⚖️ Lệch pha ({w} vs {h})"
-        if avg >= 4.5: return f"💖 Chân ái ({avg:.1f}/5)"
-        if avg >= 3.5: return f"✨ Ổn áp ({avg:.1f}/5)"
+        if abs(w - h) >= 2:
+            return f"⚖️ Lệch pha ({w} vs {h})"
+        if avg >= 4.5:
+            return f"💖 Chân ái ({avg:.1f}/5)"
+        if avg >= 3.5:
+            return f"✨ Ổn áp ({avg:.1f}/5)"
         return f"🙈 Sổ đen ({avg:.1f}/5)"
     return f"👩🏻 {w}/5" if w else f"👨🏻 {h}/5"
 
@@ -221,7 +237,11 @@ with st.sidebar:
 
     st.markdown("### 🔎 Bộ lọc")
     status_filter = st.radio("Trạng thái", ["Tất cả", "Chưa đến", "Đã đến"])
-    revisit_filter = st.multiselect("Quay lại", ["Chắc chắn quay lại", "Có thể", "Không quay lại", "Chưa đánh giá"], default=["Chắc chắn quay lại", "Có thể", "Không quay lại", "Chưa đánh giá"])
+    revisit_filter = st.multiselect(
+        "Quay lại",
+        ["Chắc chắn quay lại", "Có thể", "Không quay lại", "Chưa đánh giá"],
+        default=["Chắc chắn quay lại", "Có thể", "Không quay lại", "Chưa đánh giá"],
+    )
     search_q = st.text_input("Tìm quán / địa chỉ / món").strip().lower()
 
 st.markdown(f"""<style>
@@ -240,20 +260,84 @@ input,textarea,[data-baseweb="select"]>div{{background-color:{t["input"]}!import
 </style>""", unsafe_allow_html=True)
 
 places = st.session_state.places
-top_l, top_r = st.columns([3.8, 1.2])
+top_l, top_add, top_pick = st.columns([3.0, 1.0, 1.15])
 with top_l:
-    st.markdown(f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div><div style="color:{t["muted"]};margin-top:4px;">Up Excel 1 lần là giữ luôn · Gửi link cho chồng thấy y hệt · Bốc thăm tối nay</div></div>', unsafe_allow_html=True)
-with top_r:
+    st.markdown(
+        f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div>'
+        f'<div style="color:{t["muted"]};margin-top:4px;">Up Excel 1 lần là giữ luôn · Gửi link cho chồng thấy y hệt · Bốc thăm tối nay</div></div>',
+        unsafe_allow_html=True,
+    )
+with top_add:
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+    if st.button("➕ Thêm quán", use_container_width=True):
+        st.session_state.show_add = not st.session_state.show_add
+        st.rerun()
+with top_pick:
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
     if st.button("🎲 Bốc thăm tối nay", use_container_width=True):
         todo = [p for p in places if not p.get("visited")]
         st.session_state.picked = random.choice(todo) if todo else {"name": "Hết quán chưa đi rồi!"}
 
+if st.session_state.show_add:
+    with st.container(border=True):
+        st.markdown("### ➕ Thêm quán mới & địa chỉ")
+        with st.form("quick_add_place", clear_on_submit=True):
+            c1, c2 = st.columns(2)
+            name = c1.text_input("Tên quán*")
+            area = c2.text_input("Địa chỉ / khu vực (vd: 123 Nguyễn Văn Cừ, Q.5)")
+            c3, c4 = st.columns(2)
+            price = c3.text_input("Khoảng giá (vd: 50.000-100.000)")
+            visited_new = c4.checkbox("Đã đi ăn rồi", value=False)
+            c5, c6 = st.columns(2)
+            score_w_new = c5.selectbox("Điểm vợ", [0, 1, 2, 3, 4, 5], index=0)
+            score_h_new = c6.selectbox("Điểm chồng", [0, 1, 2, 3, 4, 5], index=0)
+            rev_w_new = st.text_input("👩🏻 Vợ ghi chú / món muốn ăn")
+            rev_h_new = st.text_input("👨🏻 Chồng ghi chú / món muốn ăn")
+            photo = st.file_uploader("Ảnh quán / món (tuỳ chọn)", type=["png", "jpg", "jpeg", "webp"])
+            b_save, b_close = st.columns([3, 1])
+            submitted = b_save.form_submit_button("Lưu vào sổ chung", use_container_width=True)
+            closed = b_close.form_submit_button("Đóng", use_container_width=True)
+
+            if closed:
+                st.session_state.show_add = False
+                st.rerun()
+            if submitted:
+                if not name.strip():
+                    st.warning("Vui lòng nhập Tên quán.")
+                else:
+                    img = (
+                        f"data:{photo.type};base64," + base64.b64encode(photo.getvalue()).decode("ascii")
+                        if photo else ""
+                    )
+                    places.insert(0, {
+                        "id": uuid.uuid4().hex[:8],
+                        "name": name.strip(),
+                        "area": area.strip(),
+                        "price": price.strip(),
+                        "visited": visited_new,
+                        "revisit": "Chắc chắn quay lại" if visited_new else "Chưa đánh giá",
+                        "score_wife": score_w_new,
+                        "score_husband": score_h_new,
+                        "review_wife": rev_w_new.strip(),
+                        "review_husband": rev_h_new.strip(),
+                        "memory": "",
+                        "image": img,
+                        "dishes": [],
+                    })
+                    st.session_state.show_add = False
+                    persist(places, toast=True)
+                    st.rerun()
+
 if st.session_state.picked:
     pk = st.session_state.picked
     with st.container(border=True):
         c1, c2 = st.columns([5, 1])
-        c1.markdown(f"🎲 **Tối nay chốt quán:** **{pk['name']}**" if "area" not in pk else f"🎲 **Tối nay chốt quán:** **{pk['name']}** — {pk.get('area') or '—'} · *{pk.get('price') or 'Chưa rõ giá'}*")
+        msg = (
+            f"🎲 **Tối nay chốt quán:** **{pk['name']}**"
+            if "area" not in pk
+            else f"🎲 **Tối nay chốt quán:** **{pk['name']}** — {pk.get('area') or '—'} · *{pk.get('price') or 'Chưa rõ giá'}*"
+        )
+        c1.markdown(msg)
         if c2.button("Đóng", key="close_picked", use_container_width=True):
             st.session_state.picked = None
             st.rerun()
@@ -269,100 +353,69 @@ for col, val, lbl in [
 ]:
     col.markdown(f'<div class="kpi-box"><div class="kpi-val">{val}</div><div class="kpi-lbl">{lbl}</div></div>', unsafe_allow_html=True)
 
-tab_list, tab_add = st.tabs(["🌷 Danh sách & Check-in", "💌 Thêm quán mới"])
+filtered = [
+    p for p in places
+    if not (status_filter == "Chưa đến" and p.get("visited"))
+    and not (status_filter == "Đã đến" and not p.get("visited"))
+    and p.get("revisit", "Chưa đánh giá") in revisit_filter
+    and (
+        not search_q
+        or search_q in f"{p.get('name','')} {p.get('area','')} {p.get('review_wife','')} {p.get('review_husband','')} {' '.join(d.get('name','') for d in p.get('dishes',[]))}".lower()
+    )
+]
 
-with tab_add:
-    st.subheader("Thêm quán mới vào sổ chung")
-    with st.form("add_place", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        name = c1.text_input("Tên quán*")
-        area = c2.text_input("Địa chỉ / khu vực")
-        c3, c4 = st.columns(2)
-        price = c3.text_input("Khoảng giá (vd: 50.000-100.000)")
-        visited_new = c4.checkbox("Đã đi ăn quán này rồi", value=False)
-        c5, c6 = st.columns(2)
-        score_w_new = c5.selectbox("Điểm vợ", [0, 1, 2, 3, 4, 5], index=0)
-        score_h_new = c6.selectbox("Điểm chồng", [0, 1, 2, 3, 4, 5], index=0)
-        rev_w_new = st.text_input("👩🏻 Vợ nhận xét / món muốn thử")
-        rev_h_new = st.text_input("👨🏻 Chồng nhận xét / món muốn thử")
-        photo = st.file_uploader("Ảnh quán / món (tuỳ chọn)", type=["png", "jpg", "jpeg", "webp"])
-        if st.form_submit_button("Lưu vào sổ", use_container_width=True):
-            if not name.strip():
-                st.warning("Vui lòng nhập Tên quán.")
-            else:
-                img = f"data:{photo.type};base64," + base64.b64encode(photo.getvalue()).decode("ascii") if photo else ""
-                places.insert(0, {
-                    "id": uuid.uuid4().hex[:8],
-                    "name": name.strip(),
-                    "area": area.strip(),
-                    "price": price.strip(),
-                    "visited": visited_new,
-                    "revisit": "Chắc chắn quay lại" if visited_new else "Chưa đánh giá",
-                    "score_wife": score_w_new,
-                    "score_husband": score_h_new,
-                    "review_wife": rev_w_new.strip(),
-                    "review_husband": rev_h_new.strip(),
-                    "memory": "",
-                    "image": img,
-                    "dishes": [],
-                })
-                persist(places, toast=True)
-                st.rerun()
+for i in range(0, len(filtered), 2):
+    row_cols = st.columns(2)
+    for j, p in enumerate(filtered[i:i + 2]):
+        with row_cols[j], st.container(border=True):
+            badge = '<span class="chip-ok">✅ Đã đến</span>' if p.get("visited") else '<span class="chip-todo">⏳ Chưa đến</span>'
+            st.markdown(
+                f"<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;'>"
+                f"<span style='font-size:1.15rem;font-weight:800;'>{p['name']}</span>{badge}</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption(f"📍 {p.get('area') or '—'} · 💸 {p.get('price') or 'Chưa rõ giá'} · {vibe_badge(p.get('score_wife',0), p.get('score_husband',0))}")
+            if p.get("image"):
+                st.image(p["image"], use_container_width=True)
 
-with tab_list:
-    filtered = [
-        p for p in places
-        if not (status_filter == "Chưa đến" and p.get("visited"))
-        and not (status_filter == "Đã đến" and not p.get("visited"))
-        and p.get("revisit", "Chưa đánh giá") in revisit_filter
-        and (not search_q or search_q in f"{p.get('name','')} {p.get('area','')} {p.get('review_wife','')} {p.get('review_husband','')} {' '.join(d.get('name','') for d in p.get('dishes',[]))}".lower())
-    ]
-    for i in range(0, len(filtered), 2):
-        row_cols = st.columns(2)
-        for j, p in enumerate(filtered[i:i + 2]):
-            with row_cols[j], st.container(border=True):
-                badge = '<span class="chip-ok">✅ Đã đến</span>' if p.get("visited") else '<span class="chip-todo">⏳ Chưa đến</span>'
-                st.markdown(f"<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;'><span style='font-size:1.15rem;font-weight:800;'>{p['name']}</span>{badge}</div>", unsafe_allow_html=True)
-                st.caption(f"📍 {p.get('area') or '—'} · 💸 {p.get('price') or 'Chưa rõ giá'} · {vibe_badge(p.get('score_wife',0), p.get('score_husband',0))}")
-                if p.get("image"):
-                    st.image(p["image"], use_container_width=True)
-                with st.expander(f"🍽️ Món vừa ăn ({len(p.get('dishes', []))})"):
-                    for d in p.get("dishes", []):
-                        st.markdown(f"- **{d['name']}** — 👩🏻 {d.get('wife',0)}/5 · 👨🏻 {d.get('husband',0)}/5")
-                    dn = st.text_input("Tên món", key=f"dn_{p['id']}")
-                    dw, dh = st.columns(2)
-                    sw_d = dw.selectbox("Vợ", [0, 1, 2, 3, 4, 5], index=4, key=f"dw_{p['id']}")
-                    sh_d = dh.selectbox("Chồng", [0, 1, 2, 3, 4, 5], index=4, key=f"dh_{p['id']}")
-                    if st.button("+ Ghi món", key=f"dadd_{p['id']}") and dn.strip():
-                        p.setdefault("dishes", []).append({"name": dn.strip(), "wife": sw_d, "husband": sh_d})
-                        persist(places, toast=True)
-                        st.rerun()
-                with st.form(f"edit_{p['id']}"):
-                    e_name = st.text_input("Tên quán", value=p.get("name", ""))
-                    e_area = st.text_input("Địa chỉ / khu vực", value=p.get("area", ""))
-                    e_price = st.text_input("Khoảng giá", value=p.get("price", ""))
-                    visited = st.checkbox("Đã đến ăn", value=bool(p.get("visited")))
-                    rev_opts = ["Chưa đánh giá", "Chắc chắn quay lại", "Có thể", "Không quay lại"]
-                    cur_rev = p.get("revisit", "Chưa đánh giá")
-                    revisit = st.selectbox("Quay lại không?", rev_opts, index=rev_opts.index(cur_rev) if cur_rev in rev_opts else 0)
-                    c_w, c_h = st.columns(2)
-                    score_w = c_w.selectbox("Điểm vợ", [0, 1, 2, 3, 4, 5], index=int(p.get("score_wife") or 0))
-                    score_h = c_h.selectbox("Điểm chồng", [0, 1, 2, 3, 4, 5], index=int(p.get("score_husband") or 0))
-                    rev_w = st.text_input("👩🏻 Vợ nhận xét", value=p.get("review_wife", ""))
-                    rev_h = st.text_input("👨🏻 Chồng nhận xét", value=p.get("review_husband", ""))
-                    mem = st.text_input("💌 Khoảnh khắc", value=p.get("memory", ""))
-                    if st.form_submit_button("Lưu cập nhật", use_container_width=True):
-                        p.update({
-                            "name": e_name.strip() or p.get("name", ""),
-                            "area": e_area.strip(),
-                            "price": e_price.strip(),
-                            "visited": visited,
-                            "revisit": revisit,
-                            "score_wife": score_w,
-                            "score_husband": score_h,
-                            "review_wife": rev_w.strip(),
-                            "review_husband": rev_h.strip(),
-                            "memory": mem.strip(),
-                        })
-                        persist(places, toast=True)
-                        st.rerun()
+            with st.expander(f"🍽️ Món vừa ăn ({len(p.get('dishes', []))})"):
+                for d in p.get("dishes", []):
+                    st.markdown(f"- **{d['name']}** — 👩🏻 {d.get('wife',0)}/5 · 👨🏻 {d.get('husband',0)}/5")
+                dn = st.text_input("Tên món", key=f"dn_{p['id']}")
+                dw, dh = st.columns(2)
+                sw_d = dw.selectbox("Vợ", [0, 1, 2, 3, 4, 5], index=4, key=f"dw_{p['id']}")
+                sh_d = dh.selectbox("Chồng", [0, 1, 2, 3, 4, 5], index=4, key=f"dh_{p['id']}")
+                if st.button("+ Ghi món", key=f"dadd_{p['id']}") and dn.strip():
+                    p.setdefault("dishes", []).append({"name": dn.strip(), "wife": sw_d, "husband": sh_d})
+                    persist(places, toast=True)
+                    st.rerun()
+
+            with st.form(f"edit_{p['id']}"):
+                e_name = st.text_input("Tên quán", value=p.get("name", ""))
+                e_area = st.text_input("Địa chỉ / khu vực", value=p.get("area", ""))
+                e_price = st.text_input("Khoảng giá", value=p.get("price", ""))
+                visited = st.checkbox("Đã đến ăn", value=bool(p.get("visited")))
+                rev_opts = ["Chưa đánh giá", "Chắc chắn quay lại", "Có thể", "Không quay lại"]
+                cur_rev = p.get("revisit", "Chưa đánh giá")
+                revisit = st.selectbox("Quay lại không?", rev_opts, index=rev_opts.index(cur_rev) if cur_rev in rev_opts else 0)
+                c_w, c_h = st.columns(2)
+                score_w = c_w.selectbox("Điểm vợ", [0, 1, 2, 3, 4, 5], index=int(p.get("score_wife") or 0))
+                score_h = c_h.selectbox("Điểm chồng", [0, 1, 2, 3, 4, 5], index=int(p.get("score_husband") or 0))
+                rev_w = st.text_input("👩🏻 Vợ nhận xét", value=p.get("review_wife", ""))
+                rev_h = st.text_input("👨🏻 Chồng nhận xét", value=p.get("review_husband", ""))
+                mem = st.text_input("💌 Khoảnh khắc", value=p.get("memory", ""))
+                if st.form_submit_button("Lưu cập nhật", use_container_width=True):
+                    p.update({
+                        "name": e_name.strip() or p.get("name", ""),
+                        "area": e_area.strip(),
+                        "price": e_price.strip(),
+                        "visited": visited,
+                        "revisit": revisit,
+                        "score_wife": score_w,
+                        "score_husband": score_h,
+                        "review_wife": rev_w.strip(),
+                        "review_husband": rev_h.strip(),
+                        "memory": mem.strip(),
+                    })
+                    persist(places, toast=True)
+                    st.rerun()
