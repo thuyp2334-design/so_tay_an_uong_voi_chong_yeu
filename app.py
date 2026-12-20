@@ -62,17 +62,22 @@ if "gs_loaded" not in st.session_state:
 
 
 def get_gs_worksheet():
-    """Trả về worksheet gspread nếu đã cấu hình st.secrets['gcp_service_account'] và sheet_id."""
+    """Kết nối Google Sheets qua st.secrets['gcp_service_account'] và st.secrets['gsheets']."""
     try:
         import gspread
         from google.oauth2.service_account import Credentials
 
         if "gcp_service_account" not in st.secrets or "gsheets" not in st.secrets:
-            return None, "Chưa cấu hình Secrets (gcp_service_account / gsheets)"
+            return None, "Thiếu [gcp_service_account] hoặc [gsheets] trong Secrets."
 
         sa_info = dict(st.secrets["gcp_service_account"])
-        sheet_id = st.secrets["gsheets"]["sheet_id"]
-        tab_name = st.secrets["gsheets"].get("tab_name", "places")
+        if "private_key" in sa_info and isinstance(sa_info["private_key"], str):
+            sa_info["private_key"] = sa_info["private_key"].replace("\\n", "\n")
+
+        sheet_id = str(st.secrets["gsheets"].get("sheet_id", "")).strip()
+        if not sheet_id:
+            return None, "Thiếu sheet_id trong [gsheets]."
+        tab_name = str(st.secrets["gsheets"].get("tab_name", "places")).strip() or "places"
 
         scopes = [
             "https://www.googleapis.com/auth/spreadsheets",
@@ -85,7 +90,7 @@ def get_gs_worksheet():
             ws = sh.worksheet(tab_name)
         except gspread.WorksheetNotFound:
             ws = sh.add_worksheet(title=tab_name, rows=500, cols=4)
-            ws.append_row(["id", "updated_at", "payload_json"])
+            ws.update("A1", [["part", "payload_json"]])
         return ws, None
     except Exception as e:
         return None, str(e)
@@ -96,20 +101,20 @@ def load_from_gsheets() -> tuple[list[dict] | None, str | None]:
     if err or ws is None:
         return None, err
     try:
-        records = ws.get_all_records()
-        if not records:
+        values = ws.get_all_values()
+        if len(values) <= 1:
             return [], None
-        # Nếu dùng 1 ô payload_json ở dòng 1 (hoặc nhiều dòng id/payload_json)
-        places = []
-        for row in records:
-            raw_json = row.get("payload_json") or row.get("json") or ""
-            if raw_json:
-                obj = json.loads(raw_json)
-                if isinstance(obj, list):
-                    return obj, None
-                if isinstance(obj, dict):
-                    places.append(obj)
-        return places, None
+        header = [h.strip().lower() for h in values[0]]
+        payload_idx = header.index("payload_json") if "payload_json" in header else 1
+        chunks = []
+        for row in values[1:]:
+            if payload_idx < len(row) and row[payload_idx]:
+                chunks.append(row[payload_idx])
+        if not chunks:
+            return [], None
+        joined = "".join(chunks)
+        data = json.loads(joined)
+        return data if isinstance(data, list) else [], None
     except Exception as e:
         return None, str(e)
 
@@ -120,12 +125,9 @@ def save_to_gsheets(places: list[dict]) -> tuple[bool, str | None]:
         return False, err
     try:
         payload = json.dumps(places, ensure_ascii=False)
-        # Chia chunk nếu vượt giới hạn 50.000 ký tự / ô của Google Sheets
         chunk_size = 45000
         chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)] or [""]
-        rows = [["part", "payload_json"]]
-        for idx, ch in enumerate(chunks):
-            rows.append([str(idx), ch])
+        rows = [["part", "payload_json"]] + [[str(i), ch] for i, ch in enumerate(chunks)]
         ws.clear()
         ws.update("A1", rows)
         return True, None
@@ -139,8 +141,8 @@ def persist_places(places: list[dict], show_toast: bool = False):
     if show_toast:
         if ok:
             st.toast("Đã lưu đồng bộ lên Google Sheets!", icon="☁️")
-        elif err and "Chưa cấu hình Secrets" not in err:
-            st.toast(f"Lỗi lưu Sheets: {err}", icon="⚠️")
+        elif err:
+            st.toast(f"Chưa lưu Sheets: {err}", icon="⚠️")
 
 
 def parse_price_max(raw) -> int:
@@ -149,19 +151,17 @@ def parse_price_max(raw) -> int:
     s = str(raw).strip()
     if not s:
         return 0
-    m = re.match(r"^\d+\s*-\s*(\d+)\.(\d{3})$", s)
-    if m:
-        return int(m.group(1) + m.group(2))
-    parts = re.split(r"[-–~]", s)
-    tail = re.sub(r"[^\d]", "", parts[-1])
-    if not tail:
+    nums = [
+        int(re.sub(r"[^\d]", "", x))
+        for x in re.split(r"[-–~]", s)
+        if re.sub(r"[^\d]", "", x)
+    ]
+    if not nums:
         return 0
-    val = int(tail)
-    if val > 50_000_000:
-        return 0
+    val = nums[-1]
     if 0 < val < 1000:
         val *= 1000
-    return val
+    return val if val <= 10_000_000 else 0
 
 
 def fmt_vnd(n: int | float) -> str:
@@ -233,11 +233,10 @@ def vibe_badge(w, h):
     return f"👩🏻 {w}/5" if w else f"👨🏻 {h}/5"
 
 
-# Tự nạp từ Google Sheets 1 lần khi mở app
 if not st.session_state.gs_loaded:
-    gs_data, gs_err = load_from_gsheets()
+    gs_data, _ = load_from_gsheets()
     st.session_state.gs_loaded = True
-    if gs_data is not None and len(gs_data) > 0:
+    if gs_data:
         st.session_state.places = gs_data
 
 with st.sidebar:
@@ -257,7 +256,9 @@ with st.sidebar:
             else:
                 st.error(err)
     else:
-        st.caption("Chưa nối Sheets (đang dùng tạm phiên hiện tại). Xem hướng dẫn Secrets bên dưới.")
+        st.warning("Chưa kết nối Sheets")
+        if ws_err:
+            st.caption(f"Lý do: {ws_err}")
 
     st.markdown("### 📥 Dữ liệu")
     excel_file = st.file_uploader("Nạp Excel (.xlsx)", type=["xlsx"])
@@ -328,9 +329,10 @@ st.markdown(
         text-align: center;
       }}
       .kpi-val {{
-        font-size: 1.4rem;
+        font-size: 1.18rem;
         font-weight: 800;
         color: {t["accent2"]} !important;
+        white-space: nowrap;
       }}
       .kpi-lbl {{
         font-size: 0.84rem;
