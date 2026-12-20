@@ -71,8 +71,12 @@ def get_gs_worksheet():
             return None, "Thiếu [gcp_service_account] hoặc [gsheets] trong Secrets."
 
         sa_info = dict(st.secrets["gcp_service_account"])
-        if "private_key" in sa_info and isinstance(sa_info["private_key"], str):
-            sa_info["private_key"] = sa_info["private_key"].replace("\\n", "\n")
+        pk = sa_info.get("private_key", "")
+        if isinstance(pk, str):
+            pk = pk.strip()
+            if "\n" not in pk and "\\n" in pk:
+                pk = pk.replace("\\n", "\n")
+            sa_info["private_key"] = pk
 
         sheet_id = str(st.secrets["gsheets"].get("sheet_id", "")).strip()
         if not sheet_id:
