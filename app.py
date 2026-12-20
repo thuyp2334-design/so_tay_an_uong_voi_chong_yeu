@@ -33,6 +33,8 @@ for k, v in [
     ("loaded", False),
     ("cloud_msg", ""),
     ("show_add", False),
+    ("show_bell", False),
+    ("unread_bell", 0),
     ("last_updated_at", ""),
     ("last_hash", ""),
     ("alerts", []),
@@ -63,20 +65,20 @@ def diff_places(old: list[dict], new: list[dict], actor_hint: str = "") -> list[
         if op.get("area") != p.get("area") and p.get("area"):
             msgs.append(f"{prefix}cập nhật địa chỉ **{p.get('name')}**")
         if op.get("score_wife") != p.get("score_wife"):
-            msgs.append(f"👩🏻 chấm **{p.get('name')}** {p.get('score_wife', 0)}/5")
+            msgs.append(f"👩🏻 vừa đánh giá **{p.get('name')}** ({p.get('score_wife', 0)}/5)")
         if op.get("score_husband") != p.get("score_husband"):
-            msgs.append(f"👨🏻 chấm **{p.get('name')}** {p.get('score_husband', 0)}/5")
+            msgs.append(f"👨🏻 vừa đánh giá **{p.get('name')}** ({p.get('score_husband', 0)}/5)")
         if op.get("review_wife") != p.get("review_wife") and p.get("review_wife"):
-            msgs.append(f"👩🏻 nhận xét **{p.get('name')}**")
+            msgs.append(f"👩🏻 vừa nhận xét **{p.get('name')}**")
         if op.get("review_husband") != p.get("review_husband") and p.get("review_husband"):
-            msgs.append(f"👨🏻 nhận xét **{p.get('name')}**")
+            msgs.append(f"👨🏻 vừa nhận xét **{p.get('name')}**")
         if len(p.get("dishes") or []) > len(op.get("dishes") or []):
             last_d = (p.get("dishes") or [])[-1].get("name", "món mới")
             msgs.append(f"{prefix}thêm món **{last_d}** tại **{p.get('name')}**")
     for pid, op in old_map.items():
         if pid not in new_map:
             msgs.append(f"{prefix}xoá quán **{op.get('name', 'Quán')}**")
-    return msgs[:6]
+    return msgs[:8]
 
 
 def sb_cfg() -> tuple[str, str]:
@@ -199,22 +201,16 @@ def is_rated(p: dict, who: str) -> bool:
 
 
 def summarize_ratings(places: list[dict]) -> dict[str, list[str]]:
-    wife_done, husband_done, wife_only, husband_only = [], [], [], []
+    wife_done, husband_done = [], []
     for p in places:
         name = p.get("name", "Quán chưa tên")
-        w = is_rated(p, "wife")
-        h = is_rated(p, "husband")
-        if w:
+        if is_rated(p, "wife"):
             sw = int(p.get("score_wife") or 0)
             wife_done.append(f"{name} ({sw}/5)" if sw > 0 else name)
-        if h:
+        if is_rated(p, "husband"):
             sh = int(p.get("score_husband") or 0)
             husband_done.append(f"{name} ({sh}/5)" if sh > 0 else name)
-        if w and not h:
-            wife_only.append(name)
-        if h and not w:
-            husband_only.append(name)
-    return {"wife_done": wife_done, "husband_done": husband_done, "wife_only": wife_only, "husband_only": husband_only}
+    return {"wife_done": wife_done, "husband_done": husband_done}
 
 
 def load_excel(uploaded_file) -> list[dict]:
@@ -304,7 +300,8 @@ with st.sidebar:
             st.session_state.last_updated_at = meta["updated_at"]
             st.session_state.cloud_msg = "OK"
             if msgs:
-                st.session_state.alerts = (msgs + st.session_state.alerts)[:8]
+                st.session_state.alerts = (msgs + st.session_state.alerts)[:12]
+                st.session_state.unread_bell += len(msgs)
             st.rerun()
         else:
             st.error(err)
@@ -346,24 +343,9 @@ input,textarea,[data-baseweb="select"]>div{{background-color:{t["input"]}!import
 .stButton>button,.stFormSubmitButton>button,[data-testid="stDownloadButton"]>button{{border-radius:999px!important;border:none!important;background:linear-gradient(90deg,{t["accent"]},{t["accent2"]})!important;color:#160910!important;font-weight:800!important}}
 </style>""", unsafe_allow_html=True)
 
-places = st.session_state.places
-top_l, top_add, top_pick = st.columns([3.0, 1.0, 1.15])
-with top_l:
-    st.markdown(f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div><div style="color:{t["muted"]};margin-top:4px;">Tự đồng bộ 2 vợ chồng · Thông báo thao tác mới · Bốc thăm tối nay</div></div>', unsafe_allow_html=True)
-with top_add:
-    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
-    if st.button("➕ Thêm quán", use_container_width=True):
-        st.session_state.show_add = not st.session_state.show_add
-        st.rerun()
-with top_pick:
-    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
-    if st.button("🎲 Bốc thăm tối nay", use_container_width=True):
-        todo = [p for p in places if not p.get("visited")]
-        st.session_state.picked = random.choice(todo) if todo else {"name": "Hết quán chưa đi rồi!"}
-
 
 @st.fragment(run_every=15 if st.session_state.auto_sync else None)
-def live_sync_banner():
+def live_sync_poller():
     meta, _ = sb_load_meta()
     if meta is not None:
         new_hash = places_hash(meta["places"])
@@ -376,25 +358,54 @@ def live_sync_banner():
             st.session_state.last_hash = new_hash
             st.session_state.last_updated_at = meta["updated_at"]
             if msgs:
-                st.session_state.alerts = (msgs + st.session_state.alerts)[:6]
+                st.session_state.alerts = (msgs + st.session_state.alerts)[:12]
+                st.session_state.unread_bell += len(msgs)
                 st.toast("🔔 " + msgs[0].replace("**", ""), icon="🔔")
             st.rerun(scope="app")
 
-    summary = summarize_ratings(st.session_state.places)
+
+live_sync_poller()
+
+places = st.session_state.places
+bell_label = f"🔔 ({st.session_state.unread_bell})" if st.session_state.unread_bell > 0 else "🔔"
+
+top_l, top_bell, top_add, top_pick = st.columns([2.7, 0.75, 1.0, 1.15])
+with top_l:
+    st.markdown(f'<div class="hero-card"><div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div><div style="color:{t["muted"]};margin-top:4px;">Tự đồng bộ 2 vợ chồng · Bấm chuông xem ai vừa thêm/chấm · Bốc thăm tối nay</div></div>', unsafe_allow_html=True)
+with top_bell:
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+    if st.button(bell_label, use_container_width=True):
+        st.session_state.show_bell = not st.session_state.show_bell
+        st.session_state.unread_bell = 0
+        st.rerun()
+with top_add:
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+    if st.button("➕ Thêm quán", use_container_width=True):
+        st.session_state.show_add = not st.session_state.show_add
+        st.rerun()
+with top_pick:
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+    if st.button("🎲 Bốc thăm tối nay", use_container_width=True):
+        todo = [p for p in places if not p.get("visited")]
+        st.session_state.picked = random.choice(todo) if todo else {"name": "Hết quán chưa đi rồi!"}
+
+if st.session_state.show_bell:
+    summary = summarize_ratings(places)
     with st.container(border=True):
-        c_title, c_btn = st.columns([5, 1])
-        c_title.markdown("🔔 **Thông báo trong app**")
-        if st.session_state.alerts and c_btn.button("Xoá", key="clear_alerts", use_container_width=True):
-            st.session_state.alerts = []
-            st.rerun(scope="fragment")
-        for m in st.session_state.alerts[:3]:
-            st.info(m)
-        w_col, h_col = st.columns(2)
-        w_col.markdown("👩🏻 **Vợ đã đánh giá:** " + (", ".join(summary["wife_done"]) if summary["wife_done"] else "Chưa có"))
-        h_col.markdown("👨🏻 **Chồng đã đánh giá:** " + (", ".join(summary["husband_done"]) if summary["husband_done"] else "Chưa có"))
-
-
-live_sync_banner()
+        h1, h2 = st.columns([5, 1])
+        h1.markdown("### 🔔 Ai vừa thao tác & đánh giá")
+        if h2.button("Đóng", key="close_bell", use_container_width=True):
+            st.session_state.show_bell = False
+            st.rerun()
+        if st.session_state.alerts:
+            for m in st.session_state.alerts:
+                st.markdown(f"- {m}")
+        else:
+            st.caption("Chưa có thao tác mới nào từ lúc mở sổ.")
+        st.markdown("---")
+        c_w, c_h = st.columns(2)
+        c_w.markdown("👩🏻 **Vợ đã đánh giá:** " + (", ".join(summary["wife_done"]) if summary["wife_done"] else "Chưa có"))
+        c_h.markdown("👨🏻 **Chồng đã đánh giá:** " + (", ".join(summary["husband_done"]) if summary["husband_done"] else "Chưa có"))
 
 if st.session_state.show_add:
     with st.container(border=True):
@@ -428,7 +439,7 @@ if st.session_state.show_add:
                     "memory": "", "image": img, "dishes": [],
                 })
                 st.session_state.show_add = False
-                persist(places, event=f"thêm quán {name.strip()}", toast=True)
+                persist(places, event=f"vừa thêm quán {name.strip()}", toast=True)
                 st.rerun()
 
 if st.session_state.picked:
