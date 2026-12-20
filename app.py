@@ -108,33 +108,27 @@ def sb_load_meta() -> tuple[dict | None, str]:
     try:
         r = requests.get(
             f"{url}/rest/v1/food_journal",
-            params={"id": f"eq.{ROW_ID}", "select": "places,updated_at"},
+            params={"id": f"eq.{ROW_ID}", "select": "places,updated_at,updated_by,last_event"},
             headers=sb_headers(key),
             timeout=15,
         )
+        if r.status_code == 400:
+            r = requests.get(
+                f"{url}/rest/v1/food_journal",
+                params={"id": f"eq.{ROW_ID}", "select": "places,updated_at"},
+                headers=sb_headers(key),
+                timeout=15,
+            )
         r.raise_for_status()
         rows = r.json()
         if not rows:
             return {"places": [], "updated_at": "", "updated_by": "", "last_event": ""}, ""
         row = rows[0]
-        extra = {}
-        try:
-            r2 = requests.get(
-                f"{url}/rest/v1/food_journal",
-                params={"id": f"eq.{ROW_ID}", "select": "updated_by,last_event"},
-                headers=sb_headers(key),
-                timeout=10,
-            )
-            if r2.ok and r2.json():
-                extra = r2.json()[0]
-        except Exception:
-            pass
-        places = row.get("places")
         return {
-            "places": places if isinstance(places, list) else [],
+            "places": row.get("places") if isinstance(row.get("places"), list) else [],
             "updated_at": str(row.get("updated_at") or ""),
-            "updated_by": str(extra.get("updated_by") or ""),
-            "last_event": str(extra.get("last_event") or ""),
+            "updated_by": str(row.get("updated_by") or ""),
+            "last_event": str(row.get("last_event") or ""),
         }, ""
     except Exception as e:
         return None, str(e)
@@ -294,12 +288,14 @@ with st.sidebar:
     if st.button("🔄 Tải bản mới nhất của chồng/vợ", use_container_width=True):
         meta, err = sb_load_meta()
         if meta is not None:
-            msgs = diff_places(st.session_state.places, meta["places"], meta.get("updated_by", ""))
+            who = meta.get("updated_by") or ""
+            is_partner = (who != st.session_state.actor) if who else True
+            msgs = diff_places(st.session_state.places, meta["places"], who if is_partner else "")
             st.session_state.places = meta["places"]
             st.session_state.last_hash = places_hash(meta["places"])
             st.session_state.last_updated_at = meta["updated_at"]
             st.session_state.cloud_msg = "OK"
-            if msgs:
+            if msgs and is_partner:
                 st.session_state.alerts = (msgs + st.session_state.alerts)[:12]
                 st.session_state.unread_bell += len(msgs)
             st.rerun()
@@ -351,13 +347,14 @@ def live_sync_poller():
         new_hash = places_hash(meta["places"])
         if new_hash != st.session_state.last_hash:
             who = meta.get("updated_by") or ""
-            msgs = diff_places(st.session_state.places, meta["places"], who if who != st.session_state.actor else "")
-            if not msgs and meta.get("last_event") and who != st.session_state.actor:
-                msgs = [f"{who} {meta['last_event']}"]
+            is_partner = (who != st.session_state.actor) if who else True
+            msgs = diff_places(st.session_state.places, meta["places"], who if is_partner else "")
+            if not msgs and meta.get("last_event") and is_partner:
+                msgs = [f"{who} {meta['last_event']}".strip()]
             st.session_state.places = meta["places"]
             st.session_state.last_hash = new_hash
             st.session_state.last_updated_at = meta["updated_at"]
-            if msgs:
+            if msgs and is_partner:
                 st.session_state.alerts = (msgs + st.session_state.alerts)[:12]
                 st.session_state.unread_bell += len(msgs)
                 st.toast("🔔 " + msgs[0].replace("**", ""), icon="🔔")
