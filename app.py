@@ -78,7 +78,7 @@ def diff_places(old: list[dict], new: list[dict], actor_hint: str = "") -> list[
     for pid, op in old_map.items():
         if pid not in new_map:
             msgs.append(f"{prefix}xoá quán **{op.get('name', 'Quán')}**")
-    return msgs[:8]
+    return msgs[:12]
 
 
 def sb_cfg() -> tuple[str, str]:
@@ -164,6 +164,7 @@ def sb_save(places: list[dict], actor: str = "", event: str = "") -> tuple[bool,
 def persist(places: list[dict], event: str = "cập nhật sổ", toast: bool = False):
     st.session_state.places = places
     st.session_state.last_hash = places_hash(places)
+    st.session_state.alerts = ([f"{st.session_state.actor} {event}"] + st.session_state.alerts)[:12]
     ok, err = sb_save(places, actor=st.session_state.actor, event=event)
     st.session_state.cloud_msg = "OK" if ok else err
     if toast:
@@ -194,8 +195,12 @@ def is_rated(p: dict, who: str) -> bool:
     return score > 0 or bool(review) or any(int(d.get(who) or 0) > 0 for d in dishes)
 
 
+def is_reviewed(p: dict, who: str) -> bool:
+    return bool(str(p.get(f"review_{who}") or "").strip())
+
+
 def summarize_ratings(places: list[dict]) -> dict[str, list[str]]:
-    wife_done, husband_done = [], []
+    wife_done, husband_done, wife_reviews, husband_reviews = [], [], [], []
     for p in places:
         name = p.get("name", "Quán chưa tên")
         if is_rated(p, "wife"):
@@ -204,7 +209,16 @@ def summarize_ratings(places: list[dict]) -> dict[str, list[str]]:
         if is_rated(p, "husband"):
             sh = int(p.get("score_husband") or 0)
             husband_done.append(f"{name} ({sh}/5)" if sh > 0 else name)
-    return {"wife_done": wife_done, "husband_done": husband_done}
+        if is_reviewed(p, "wife"):
+            wife_reviews.append(name)
+        if is_reviewed(p, "husband"):
+            husband_reviews.append(name)
+    return {
+        "wife_done": wife_done,
+        "husband_done": husband_done,
+        "wife_reviews": wife_reviews,
+        "husband_reviews": husband_reviews,
+    }
 
 
 def load_excel(uploaded_file) -> list[dict]:
@@ -402,7 +416,9 @@ if st.session_state.show_bell:
         st.markdown("---")
         c_w, c_h = st.columns(2)
         c_w.markdown("👩🏻 **Vợ đã đánh giá:** " + (", ".join(summary["wife_done"]) if summary["wife_done"] else "Chưa có"))
+        c_w.caption("Đã nhận xét: " + (", ".join(summary["wife_reviews"]) if summary["wife_reviews"] else "Chưa có"))
         c_h.markdown("👨🏻 **Chồng đã đánh giá:** " + (", ".join(summary["husband_done"]) if summary["husband_done"] else "Chưa có"))
+        c_h.caption("Đã nhận xét: " + (", ".join(summary["husband_reviews"]) if summary["husband_reviews"] else "Chưa có"))
 
 if st.session_state.show_add:
     with st.container(border=True):
@@ -502,10 +518,26 @@ for i in range(0, len(filtered), 2):
                 rev_h = st.text_input("👨🏻 Chồng nhận xét", value=p.get("review_husband", ""))
                 mem = st.text_input("💌 Khoảnh khắc", value=p.get("memory", ""))
                 if st.form_submit_button("Lưu cập nhật", use_container_width=True):
+                    old_rev_w = p.get("review_wife", "")
+                    old_rev_h = p.get("review_husband", "")
+                    old_sw = int(p.get("score_wife") or 0)
+                    old_sh = int(p.get("score_husband") or 0)
+                    new_rev_w = rev_w.strip()
+                    new_rev_h = rev_h.strip()
                     p.update({
                         "name": e_name.strip() or p.get("name", ""), "area": e_area.strip(), "price": e_price.strip(),
                         "visited": visited, "revisit": revisit, "score_wife": score_w, "score_husband": score_h,
-                        "review_wife": rev_w.strip(), "review_husband": rev_h.strip(), "memory": mem.strip(),
+                        "review_wife": new_rev_w, "review_husband": new_rev_h, "memory": mem.strip(),
                     })
-                    persist(places, event=f"cập nhật {p['name']}", toast=True)
+                    notes = []
+                    if new_rev_w != old_rev_w and new_rev_w:
+                        notes.append(f"nhận xét {p['name']}")
+                    if new_rev_h != old_rev_h and new_rev_h:
+                        notes.append(f"chồng nhận xét {p['name']}")
+                    if score_w != old_sw:
+                        notes.append(f"chấm {p['name']} {score_w}/5")
+                    if score_h != old_sh:
+                        notes.append(f"chồng chấm {p['name']} {score_h}/5")
+                    event_txt = ", ".join(notes) if notes else f"cập nhật {p['name']}"
+                    persist(places, event=event_txt, toast=True)
                     st.rerun()
