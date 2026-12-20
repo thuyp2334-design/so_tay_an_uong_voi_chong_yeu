@@ -1,6 +1,7 @@
 import base64
 import json
 import random
+import re
 import uuid
 import pandas as pd
 import streamlit as st
@@ -12,38 +13,41 @@ st.set_page_config(
 )
 
 THEMES = {
-    "🍓 Hồng dâu": {
-        "bg": "#FFF6F8",
-        "sidebar": "#FFF0F4",
-        "card": "#FFFFFF",
-        "accent": "#E56B8A",
-        "accent2": "#F593AE",
-        "soft": "#FFE6EE",
-        "border": "#F6CBD8",
-        "text": "#3F2830",
-        "muted": "#8A626F",
+    "🍓 Berry Dark": {
+        "bg": "#120B10",
+        "sidebar": "#1A1017",
+        "card": "#23151F",
+        "input": "#2D1B28",
+        "accent": "#FF5C8A",
+        "accent2": "#FF94B2",
+        "soft": "#341C2B",
+        "border": "#572D46",
+        "text": "#FFF5F8",
+        "muted": "#D8AFC0",
     },
-    "🍵 Matcha": {
-        "bg": "#F3FAF6",
-        "sidebar": "#E7F4EC",
-        "card": "#FFFFFF",
-        "accent": "#4C9A74",
-        "accent2": "#7EC09E",
-        "soft": "#E2F2E9",
-        "border": "#C5E4D3",
-        "text": "#21382C",
-        "muted": "#5C7C6C",
+    "🍵 Matcha Dark": {
+        "bg": "#0D1511",
+        "sidebar": "#131F19",
+        "card": "#192921",
+        "input": "#22362C",
+        "accent": "#4CC38A",
+        "accent2": "#8EE0B8",
+        "soft": "#1F362B",
+        "border": "#325C47",
+        "text": "#F2FBF6",
+        "muted": "#A8CCB8",
     },
-    "🧈 Kem bơ": {
-        "bg": "#FFF9EE",
-        "sidebar": "#FFF1D6",
-        "card": "#FFFFFF",
-        "accent": "#D68536",
-        "accent2": "#F0AE67",
-        "soft": "#FFEED2",
-        "border": "#F3D9B0",
-        "text": "#3D2D1D",
-        "muted": "#866D52",
+    "🧈 Butter Dark": {
+        "bg": "#15110B",
+        "sidebar": "#1E1810",
+        "card": "#282015",
+        "input": "#342A1C",
+        "accent": "#F0A23E",
+        "accent2": "#FFD08A",
+        "soft": "#3B2D1B",
+        "border": "#634A29",
+        "text": "#FFF9F0",
+        "muted": "#DEC5A1",
     },
 }
 
@@ -55,12 +59,32 @@ if "last_excel_name" not in st.session_state:
     st.session_state.last_excel_name = ""
 
 
-def fmt_vnd(val):
-    try:
-        n = int(float(str(val).replace(".", "").replace(",", "").strip()))
-        return f"{n:,}".replace(",", ".") + "đ" if n > 0 else ""
-    except Exception:
-        return str(val or "").strip()
+def parse_price_max(raw) -> int:
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)):
+        return 0
+    s = str(raw).strip()
+    if not s:
+        return 0
+    # Xử lý dạng viết tắt như "4-500.000", "2-300.000", "25-65.000"
+    m = re.match(r"^\d+\s*-\s*(\d+)\.(\d{3})$", s)
+    if m:
+        return int(m.group(1) + m.group(2))
+    parts = re.split(r"[-–~]", s)
+    tail = re.sub(r"[^\d]", "", parts[-1])
+    if not tail:
+        return 0
+    val = int(tail)
+    # Chặn số rác quá lớn
+    if val > 50_000_000:
+        return 0
+    if 0 < val < 1000:
+        val *= 1000
+    return val
+
+
+def fmt_vnd(n: int | float) -> str:
+    n = int(round(n or 0))
+    return f"{n:,}".replace(",", ".") + "đ" if n > 0 else "—"
 
 
 def load_excel_places(uploaded_file):
@@ -171,45 +195,50 @@ with st.sidebar:
 st.markdown(
     f"""
     <style>
-      .stApp {{
-        background: {t["bg"]};
-        color: {t["text"]};
+      .stApp, [data-testid="stHeader"], [data-testid="stToolbar"] {{
+        background: {t["bg"]} !important;
+        color: {t["text"]} !important;
       }}
       section[data-testid="stSidebar"] {{
         background: {t["sidebar"]} !important;
-        border-right: 1px solid {t["border"]};
+        border-right: 1px solid {t["border"]} !important;
+      }}
+      section[data-testid="stSidebar"] *,
+      .stApp markdown, .stApp p, .stApp span, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp small {{
+        color: {t["text"]} !important;
+      }}
+      [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {{
+        color: {t["muted"]} !important;
       }}
       .hero-card {{
         background: linear-gradient(135deg, {t["card"]} 0%, {t["soft"]} 100%);
         border: 1.5px solid {t["border"]};
-        border-radius: 24px;
-        padding: 22px 26px;
-        box-shadow: 0 12px 28px rgba(0,0,0,0.04);
+        border-radius: 22px;
+        padding: 20px 24px;
         margin-bottom: 14px;
       }}
       .kpi-box {{
         background: {t["card"]};
         border: 1.5px solid {t["border"]};
-        border-radius: 20px;
+        border-radius: 18px;
         padding: 14px 16px;
         text-align: center;
-        box-shadow: 0 6px 16px rgba(0,0,0,0.03);
       }}
       .kpi-val {{
-        font-size: 1.45rem;
+        font-size: 1.4rem;
         font-weight: 800;
-        color: {t["accent"]};
-        line-height: 1.2;
+        color: {t["accent2"]} !important;
       }}
       .kpi-lbl {{
         font-size: 0.84rem;
-        color: {t["muted"]};
+        color: {t["muted"]} !important;
         margin-top: 4px;
       }}
       .chip-ok {{
         display: inline-block;
-        background: #E6F7ED;
-        color: #1B7A47;
+        background: #143A26;
+        color: #7CF2AF !important;
+        border: 1px solid #2D8A57;
         font-weight: 700;
         font-size: 0.78rem;
         padding: 3px 10px;
@@ -218,7 +247,8 @@ st.markdown(
       .chip-todo {{
         display: inline-block;
         background: {t["soft"]};
-        color: {t["accent"]};
+        color: {t["accent2"]} !important;
+        border: 1px solid {t["border"]};
         font-weight: 700;
         font-size: 0.78rem;
         padding: 3px 10px;
@@ -227,17 +257,30 @@ st.markdown(
       div[data-testid="stVerticalBlockBorderWrapper"] {{
         background: {t["card"]} !important;
         border: 1.5px solid {t["border"]} !important;
-        border-radius: 22px !important;
+        border-radius: 20px !important;
         padding: 14px 16px !important;
-        box-shadow: 0 8px 20px rgba(0,0,0,0.03) !important;
       }}
-      .stButton > button, .stFormSubmitButton > button {{
+      [data-testid="stExpander"] summary,
+      [data-testid="stExpander"] details {{
+        background: {t["input"]} !important;
+        border-radius: 14px !important;
+        border-color: {t["border"]} !important;
+      }}
+      input, textarea, [data-baseweb="select"] > div, [data-testid="stFileUploaderDropzone"] {{
+        background-color: {t["input"]} !important;
+        color: {t["text"]} !important;
+        border-color: {t["border"]} !important;
+      }}
+      [data-baseweb="tag"] {{
+        background-color: {t["soft"]} !important;
+        border: 1px solid {t["border"]} !important;
+      }}
+      .stButton > button, .stFormSubmitButton > button, [data-testid="stDownloadButton"] > button {{
         border-radius: 999px !important;
         border: none !important;
-        background: linear-gradient(90deg, {t["accent2"]}, {t["accent"]}) !important;
-        color: #FFFFFF !important;
-        font-weight: 700 !important;
-        padding: 0.5rem 1.1rem !important;
+        background: linear-gradient(90deg, {t["accent"]}, {t["accent2"]}) !important;
+        color: #160910 !important;
+        font-weight: 800 !important;
       }}
     </style>
     """,
@@ -251,9 +294,9 @@ with top_l:
     st.markdown(
         f"""
         <div class="hero-card">
-          <div style="font-size:1.75rem;font-weight:800;letter-spacing:-0.02em;">🍓 Sổ Ăn Uống Với Chồng Yêu</div>
+          <div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div>
           <div style="color:{t["muted"]};margin-top:4px;">
-            Checklist hẹn hò · Bốc thăm tối nay · Chấm điểm quán &amp; từng món cho cả vợ lẫn chồng
+            Dark Mode · Checklist hẹn hò · Bốc thăm tối nay · Chấm điểm quán &amp; từng món cho cả vợ lẫn chồng
           </div>
         </div>
         """,
@@ -282,12 +325,8 @@ if st.session_state.picked:
 total_cnt = len(places)
 visited_cnt = sum(1 for p in places if p.get("visited"))
 love_cnt = sum(1 for p in places if p.get("revisit") == "Chắc chắn quay lại")
-price_nums = []
-for p in places:
-    raw = str(p.get("price") or "")
-    digits = "".join(ch for ch in raw.split("-")[-1] if ch.isdigit())
-    if digits:
-        price_nums.append(int(digits))
+price_nums = [parse_price_max(p.get("price")) for p in places]
+price_nums = [x for x in price_nums if x > 0]
 avg_txt = fmt_vnd(sum(price_nums) / len(price_nums)) if price_nums else "—"
 
 k1, k2, k3, k4 = st.columns(4)
