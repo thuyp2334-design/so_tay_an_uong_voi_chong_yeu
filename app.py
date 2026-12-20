@@ -188,6 +188,24 @@ def fmt_vnd(n: int | float) -> str:
     return f"{n:,}".replace(",", ".") + "đ" if n > 0 else "—"
 
 
+def fmt_price_input(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    parts = re.split(r"\s*([-–~])\s*", s)
+    out = []
+    for part in parts:
+        if part in ("-", "–", "~"):
+            out.append(part)
+        else:
+            digits = re.sub(r"[^\d]", "", part)
+            if digits:
+                out.append(f"{int(digits):,}".replace(",", "."))
+            elif part.strip():
+                out.append(part.strip())
+    return "".join(out)
+
+
 def is_rated(p: dict, who: str) -> bool:
     score = int(p.get(f"score_{who}") or 0)
     review = str(p.get(f"review_{who}") or "").strip()
@@ -248,7 +266,7 @@ def load_excel(uploaded_file) -> list[dict]:
         out.append({
             "id": uuid.uuid4().hex[:8], "name": name,
             "area": "" if pd.isna(r.get("area")) else str(r.get("area")).strip(),
-            "price": "" if pd.isna(r.get("price")) else str(r.get("price")).strip(),
+            "price": fmt_price_input("" if pd.isna(r.get("price")) else str(r.get("price")).strip()),
             "visited": visited, "revisit": "Chắc chắn quay lại" if visited else "Chưa đánh giá",
             "score_wife": 5 if visited else 0, "score_husband": 5 if visited else 0,
             "review_wife": pref, "review_husband": "", "memory": "", "image": "", "dishes": [],
@@ -428,7 +446,7 @@ if st.session_state.show_add:
             name = c1.text_input("Tên quán*")
             area = c2.text_input("Địa chỉ / khu vực (vd: 123 Nguyễn Văn Cừ, Q.5)")
             c3, c4 = st.columns(2)
-            price = c3.text_input("Khoảng giá (vd: 50.000-100.000)")
+            price = c3.text_input("Khoảng giá (vd: 50000 hoặc 50000-100000)")
             visited_new = c4.checkbox("Đã đi ăn rồi", value=False)
             c5, c6 = st.columns(2)
             score_w_new = c5.selectbox("Điểm vợ", [0, 1, 2, 3, 4, 5], index=0)
@@ -445,7 +463,7 @@ if st.session_state.show_add:
             if submitted and name.strip():
                 img = f"data:{photo.type};base64," + base64.b64encode(photo.getvalue()).decode("ascii") if photo else ""
                 places.insert(0, {
-                    "id": uuid.uuid4().hex[:8], "name": name.strip(), "area": area.strip(), "price": price.strip(),
+                    "id": uuid.uuid4().hex[:8], "name": name.strip(), "area": area.strip(), "price": fmt_price_input(price),
                     "visited": visited_new, "revisit": "Chắc chắn quay lại" if visited_new else "Chưa đánh giá",
                     "score_wife": score_w_new, "score_husband": score_h_new,
                     "review_wife": rev_w_new.strip(), "review_husband": rev_h_new.strip(),
@@ -525,9 +543,16 @@ for i in range(0, len(filtered), 2):
                     new_rev_w = rev_w.strip()
                     new_rev_h = rev_h.strip()
                     p.update({
-                        "name": e_name.strip() or p.get("name", ""), "area": e_area.strip(), "price": e_price.strip(),
-                        "visited": visited, "revisit": revisit, "score_wife": score_w, "score_husband": score_h,
-                        "review_wife": new_rev_w, "review_husband": new_rev_h, "memory": mem.strip(),
+                        "name": e_name.strip() or p.get("name", ""),
+                        "area": e_area.strip(),
+                        "price": fmt_price_input(e_price),
+                        "visited": visited,
+                        "revisit": revisit,
+                        "score_wife": score_w,
+                        "score_husband": score_h,
+                        "review_wife": new_rev_w,
+                        "review_husband": new_rev_h,
+                        "memory": mem.strip(),
                     })
                     notes = []
                     if new_rev_w != old_rev_w and new_rev_w:
