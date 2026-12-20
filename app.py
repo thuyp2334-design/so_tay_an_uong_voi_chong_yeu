@@ -106,14 +106,14 @@ def load_from_gsheets() -> tuple[list[dict] | None, str | None]:
             return [], None
         header = [h.strip().lower() for h in values[0]]
         payload_idx = header.index("payload_json") if "payload_json" in header else 1
-        chunks = []
-        for row in values[1:]:
-            if payload_idx < len(row) and row[payload_idx]:
-                chunks.append(row[payload_idx])
+        chunks = [
+            row[payload_idx]
+            for row in values[1:]
+            if payload_idx < len(row) and row[payload_idx]
+        ]
         if not chunks:
             return [], None
-        joined = "".join(chunks)
-        data = json.loads(joined)
+        data = json.loads("".join(chunks))
         return data if isinstance(data, list) else [], None
     except Exception as e:
         return None, str(e)
