@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import io
 import json
 import random
 import re
@@ -8,11 +7,6 @@ import uuid
 import pandas as pd
 import requests
 import streamlit as st
-
-try:
-    from streamlit_paste_image import paste_image_button
-except Exception:
-    paste_image_button = None
 
 st.set_page_config(page_title="Sổ Ăn Uống Với Chồng Yêu", page_icon="🍓", layout="wide")
 
@@ -221,39 +215,6 @@ def encode_image(uploaded_file) -> str:
     if not uploaded_file:
         return ""
     return f"data:{uploaded_file.type};base64," + base64.b64encode(uploaded_file.getvalue()).decode("ascii")
-
-
-def encode_pil_image(img) -> str:
-    if img is None:
-        return ""
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, format="JPEG", quality=85)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def image_picker(label: str, key: str, state_key: str, existing: str = "") -> str:
-    col_paste, col_up = st.columns([1.2, 1.8])
-    with col_paste:
-        if paste_image_button is not None:
-            pasted = paste_image_button(label=f"📋 Dán Ctrl+V ({label})", key=f"paste_{key}")
-            if pasted is not None and pasted.image_data is not None:
-                st.session_state[state_key] = encode_pil_image(pasted.image_data)
-        else:
-            st.caption("Cài `streamlit-paste-image` để Ctrl+V")
-    with col_up:
-        up = st.file_uploader(label, type=["png", "jpg", "jpeg", "webp"], key=f"up_{key}")
-        if up is not None:
-            st.session_state[state_key] = encode_image(up)
-
-    chosen = st.session_state.get(state_key, "")
-    if chosen:
-        c_prev, c_clr = st.columns([4, 1])
-        c_prev.image(chosen, width=220)
-        if c_clr.button("Xoá ảnh", key=f"clr_{key}"):
-            st.session_state[state_key] = ""
-            st.rerun()
-        return chosen
-    return existing
 
 
 def is_rated(p: dict, who: str) -> bool:
@@ -491,7 +452,6 @@ if st.session_state.show_bell:
 if st.session_state.show_add:
     with st.container(border=True):
         st.markdown("### ➕ Thêm quán mới & địa chỉ")
-        add_img = image_picker("Ảnh quán / món", "add_place", "draft_add_img")
         with st.form("quick_add_place", clear_on_submit=True):
             c1, c2 = st.columns(2)
             name = c1.text_input("Tên quán*")
@@ -504,12 +464,12 @@ if st.session_state.show_add:
             score_h_new = c6.selectbox("Điểm chồng", [0, 1, 2, 3, 4, 5], index=0)
             rev_w_new = st.text_input("👩🏻 Vợ ghi chú / món muốn ăn")
             rev_h_new = st.text_input("👨🏻 Chồng ghi chú / món muốn ăn")
+            photo = st.file_uploader("Ảnh quán / món (tuỳ chọn)", type=["png", "jpg", "jpeg", "webp"])
             b_save, b_close = st.columns([3, 1])
             submitted = b_save.form_submit_button("Lưu vào sổ chung", use_container_width=True)
             closed = b_close.form_submit_button("Đóng", use_container_width=True)
             if closed:
                 st.session_state.show_add = False
-                st.session_state.pop("draft_add_img", None)
                 st.rerun()
             if submitted and name.strip():
                 places.insert(0, {
@@ -517,10 +477,9 @@ if st.session_state.show_add:
                     "visited": visited_new, "revisit": "Chắc chắn quay lại" if visited_new else "Chưa đánh giá",
                     "score_wife": score_w_new, "score_husband": score_h_new,
                     "review_wife": rev_w_new.strip(), "review_husband": rev_h_new.strip(),
-                    "memory": "", "image": add_img, "dishes": [],
+                    "memory": "", "image": encode_image(photo), "dishes": [],
                 })
                 st.session_state.show_add = False
-                st.session_state.pop("draft_add_img", None)
                 persist(places, event=f"vừa thêm quán {name.strip()}", toast=True)
                 st.rerun()
 
@@ -570,15 +529,13 @@ for i in range(0, len(filtered), 2):
                 dw, dh = st.columns(2)
                 sw_d = dw.selectbox("Vợ", [0, 1, 2, 3, 4, 5], index=4, key=f"dw_{p['id']}")
                 sh_d = dh.selectbox("Chồng", [0, 1, 2, 3, 4, 5], index=4, key=f"dh_{p['id']}")
-                dish_img = image_picker("Ảnh món", f"dish_{p['id']}", f"draft_dish_{p['id']}")
+                dish_photo = st.file_uploader("Ảnh món (tuỳ chọn)", type=["png", "jpg", "jpeg", "webp"], key=f"dimg_{p['id']}")
                 if st.button("+ Ghi món", key=f"dadd_{p['id']}") and dn.strip():
-                    p.setdefault("dishes", []).append({"name": dn.strip(), "wife": sw_d, "husband": sh_d, "image": dish_img})
-                    st.session_state.pop(f"draft_dish_{p['id']}", None)
-                    extra = " kèm ảnh" if dish_img else ""
+                    img_d = encode_image(dish_photo)
+                    p.setdefault("dishes", []).append({"name": dn.strip(), "wife": sw_d, "husband": sh_d, "image": img_d})
+                    extra = " kèm ảnh" if img_d else ""
                     persist(places, event=f"thêm món {dn.strip()}{extra} tại {p['name']}", toast=True)
                     st.rerun()
-
-            edit_img = image_picker("Ảnh quán / món", f"edit_{p['id']}", f"draft_edit_{p['id']}", existing=p.get("image", ""))
             with st.form(f"edit_{p['id']}"):
                 e_name = st.text_input("Tên quán", value=p.get("name", ""))
                 e_area = st.text_input("Địa chỉ / khu vực", value=p.get("area", ""))
@@ -593,14 +550,15 @@ for i in range(0, len(filtered), 2):
                 rev_w = st.text_input("👩🏻 Vợ nhận xét", value=p.get("review_wife", ""))
                 rev_h = st.text_input("👨🏻 Chồng nhận xét", value=p.get("review_husband", ""))
                 mem = st.text_input("💌 Khoảnh khắc", value=p.get("memory", ""))
+                new_photo = st.file_uploader("Đổi / thêm ảnh món của quán (tuỳ chọn)", type=["png", "jpg", "jpeg", "webp"], key=f"img_{p['id']}")
                 if st.form_submit_button("Lưu cập nhật", use_container_width=True):
                     old_rev_w = p.get("review_wife", "")
                     old_rev_h = p.get("review_husband", "")
                     old_sw = int(p.get("score_wife") or 0)
                     old_sh = int(p.get("score_husband") or 0)
-                    old_img = p.get("image", "")
                     new_rev_w = rev_w.strip()
                     new_rev_h = rev_h.strip()
+                    new_img = encode_image(new_photo) if new_photo else p.get("image", "")
                     p.update({
                         "name": e_name.strip() or p.get("name", ""),
                         "area": e_area.strip(),
@@ -612,9 +570,8 @@ for i in range(0, len(filtered), 2):
                         "review_wife": new_rev_w,
                         "review_husband": new_rev_h,
                         "memory": mem.strip(),
-                        "image": edit_img,
+                        "image": new_img,
                     })
-                    st.session_state.pop(f"draft_edit_{p['id']}", None)
                     notes = []
                     if new_rev_w != old_rev_w and new_rev_w:
                         notes.append(f"nhận xét {p['name']}")
@@ -624,7 +581,7 @@ for i in range(0, len(filtered), 2):
                         notes.append(f"chấm {p['name']} {score_w}/5")
                     if score_h != old_sh:
                         notes.append(f"chồng chấm {p['name']} {score_h}/5")
-                    if edit_img != old_img and edit_img:
+                    if new_photo:
                         notes.append(f"cập nhật ảnh món {p['name']}")
                     event_txt = ", ".join(notes) if notes else f"cập nhật {p['name']}"
                     persist(places, event=event_txt, toast=True)
