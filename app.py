@@ -57,6 +57,90 @@ if "picked" not in st.session_state:
     st.session_state.picked = None
 if "last_excel_name" not in st.session_state:
     st.session_state.last_excel_name = ""
+if "gs_loaded" not in st.session_state:
+    st.session_state.gs_loaded = False
+
+
+def get_gs_worksheet():
+    """Trả về worksheet gspread nếu đã cấu hình st.secrets['gcp_service_account'] và sheet_id."""
+    try:
+        import gspread
+        from google.oauth2.service_account import Credentials
+
+        if "gcp_service_account" not in st.secrets or "gsheets" not in st.secrets:
+            return None, "Chưa cấu hình Secrets (gcp_service_account / gsheets)"
+
+        sa_info = dict(st.secrets["gcp_service_account"])
+        sheet_id = st.secrets["gsheets"]["sheet_id"]
+        tab_name = st.secrets["gsheets"].get("tab_name", "places")
+
+        scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive",
+        ]
+        creds = Credentials.from_service_account_info(sa_info, scopes=scopes)
+        client = gspread.authorize(creds)
+        sh = client.open_by_key(sheet_id)
+        try:
+            ws = sh.worksheet(tab_name)
+        except gspread.WorksheetNotFound:
+            ws = sh.add_worksheet(title=tab_name, rows=500, cols=4)
+            ws.append_row(["id", "updated_at", "payload_json"])
+        return ws, None
+    except Exception as e:
+        return None, str(e)
+
+
+def load_from_gsheets() -> tuple[list[dict] | None, str | None]:
+    ws, err = get_gs_worksheet()
+    if err or ws is None:
+        return None, err
+    try:
+        records = ws.get_all_records()
+        if not records:
+            return [], None
+        # Nếu dùng 1 ô payload_json ở dòng 1 (hoặc nhiều dòng id/payload_json)
+        places = []
+        for row in records:
+            raw_json = row.get("payload_json") or row.get("json") or ""
+            if raw_json:
+                obj = json.loads(raw_json)
+                if isinstance(obj, list):
+                    return obj, None
+                if isinstance(obj, dict):
+                    places.append(obj)
+        return places, None
+    except Exception as e:
+        return None, str(e)
+
+
+def save_to_gsheets(places: list[dict]) -> tuple[bool, str | None]:
+    ws, err = get_gs_worksheet()
+    if err or ws is None:
+        return False, err
+    try:
+        payload = json.dumps(places, ensure_ascii=False)
+        # Chia chunk nếu vượt giới hạn 50.000 ký tự / ô của Google Sheets
+        chunk_size = 45000
+        chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)] or [""]
+        rows = [["part", "payload_json"]]
+        for idx, ch in enumerate(chunks):
+            rows.append([str(idx), ch])
+        ws.clear()
+        ws.update("A1", rows)
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+def persist_places(places: list[dict], show_toast: bool = False):
+    st.session_state.places = places
+    ok, err = save_to_gsheets(places)
+    if show_toast:
+        if ok:
+            st.toast("Đã lưu đồng bộ lên Google Sheets!", icon="☁️")
+        elif err and "Chưa cấu hình Secrets" not in err:
+            st.toast(f"Lỗi lưu Sheets: {err}", icon="⚠️")
 
 
 def parse_price_max(raw) -> int:
@@ -65,7 +149,6 @@ def parse_price_max(raw) -> int:
     s = str(raw).strip()
     if not s:
         return 0
-    # Xử lý dạng viết tắt như "4-500.000", "2-300.000", "25-65.000"
     m = re.match(r"^\d+\s*-\s*(\d+)\.(\d{3})$", s)
     if m:
         return int(m.group(1) + m.group(2))
@@ -74,7 +157,6 @@ def parse_price_max(raw) -> int:
     if not tail:
         return 0
     val = int(tail)
-    # Chặn số rác quá lớn
     if val > 50_000_000:
         return 0
     if 0 < val < 1000:
@@ -151,27 +233,48 @@ def vibe_badge(w, h):
     return f"👩🏻 {w}/5" if w else f"👨🏻 {h}/5"
 
 
+# Tự nạp từ Google Sheets 1 lần khi mở app
+if not st.session_state.gs_loaded:
+    gs_data, gs_err = load_from_gsheets()
+    st.session_state.gs_loaded = True
+    if gs_data is not None and len(gs_data) > 0:
+        st.session_state.places = gs_data
+
 with st.sidebar:
     st.markdown("### 🎨 Mood sổ tay")
     theme_key = st.selectbox("Tông màu", list(THEMES.keys()), label_visibility="collapsed")
     t = THEMES[theme_key]
+
+    st.markdown("### ☁️ Google Sheets")
+    ws_check, ws_err = get_gs_worksheet()
+    if ws_check is not None:
+        st.success("Đã kết nối Sheets")
+        if st.button("🔄 Tải lại từ Sheets", use_container_width=True):
+            data, err = load_from_gsheets()
+            if data is not None:
+                st.session_state.places = data
+                st.rerun()
+            else:
+                st.error(err)
+    else:
+        st.caption("Chưa nối Sheets (đang dùng tạm phiên hiện tại). Xem hướng dẫn Secrets bên dưới.")
 
     st.markdown("### 📥 Dữ liệu")
     excel_file = st.file_uploader("Nạp Excel (.xlsx)", type=["xlsx"])
     if excel_file is not None and excel_file.name != st.session_state.last_excel_name:
         parsed = load_excel_places(excel_file)
         if parsed:
-            st.session_state.places = parsed
             st.session_state.last_excel_name = excel_file.name
-            st.toast(f"Đã nạp {len(parsed)} quán từ Excel!", icon="🍓")
+            persist_places(parsed, show_toast=True)
+            st.rerun()
 
     json_up = st.file_uploader("Nhập backup (.json)", type=["json"])
     if json_up is not None:
         try:
             data = json.loads(json_up.getvalue().decode("utf-8"))
             if isinstance(data, list):
-                st.session_state.places = data
-                st.toast("Đã khôi phục JSON!", icon="✅")
+                persist_places(data, show_toast=True)
+                st.rerun()
         except Exception:
             st.error("JSON không hợp lệ.")
 
@@ -296,7 +399,7 @@ with top_l:
         <div class="hero-card">
           <div style="font-size:1.7rem;font-weight:800;">🍓 Sổ Ăn Uống Với Chồng Yêu</div>
           <div style="color:{t["muted"]};margin-top:4px;">
-            Dark Mode · Checklist hẹn hò · Bốc thăm tối nay · Chấm điểm quán &amp; từng món cho cả vợ lẫn chồng
+            Dark Mode · Đồng bộ Google Sheets · Bốc thăm tối nay · Chấm điểm quán &amp; từng món
           </div>
         </div>
         """,
@@ -372,6 +475,7 @@ with tab_add:
                     "image": img,
                     "dishes": [],
                 })
+                persist_places(places, show_toast=True)
                 st.rerun()
 
 with tab_list:
@@ -417,6 +521,7 @@ with tab_list:
                         if st.button("+ Ghi món", key=f"dadd_{p['id']}"):
                             if dn.strip():
                                 p.setdefault("dishes", []).append({"name": dn.strip(), "wife": sw_d, "husband": sh_d})
+                                persist_places(places, show_toast=True)
                                 st.rerun()
 
                     with st.form(f"edit_{p['id']}"):
@@ -438,4 +543,5 @@ with tab_list:
                             p["review_wife"] = rev_w.strip()
                             p["review_husband"] = rev_h.strip()
                             p["memory"] = mem.strip()
+                            persist_places(places, show_toast=True)
                             st.rerun()
